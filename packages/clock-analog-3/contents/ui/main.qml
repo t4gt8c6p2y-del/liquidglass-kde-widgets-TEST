@@ -38,20 +38,34 @@ PlasmoidItem {
     property real _minuteAngle: 0
     property real _hourAngle: 0
 
+    // Every redraw makes plasmashell re-render the whole desktop, so the
+    // refresh rate is the main CPU/GPU cost of an analog clock. The second hand
+    // only travels ~10 px/s even on a large dial, so 10 redraws per second look
+    // as smooth as 60 for a sixth of the cost. Use 16 for a 60 Hz sweep, or
+    // 1000 for a plain once-a-second tick.
+    readonly property int secondHandIntervalMs: 100
+    property real _lastWholeSecond: -1
+
     Timer {
         id: frameTimer
-        interval: 16
+        interval: root.secondHandIntervalMs
         repeat: true
         running: true
         onTriggered: {
             const now = Date.now()
             const d = new Date(now)
             const sec = d.getSeconds() + d.getMilliseconds() / 1000
-            const min = d.getMinutes() + sec / 60
-            const hr  = (d.getHours() % 12) + min / 60
             root._secondAngle = sec / 60 * 360
-            root._minuteAngle = min / 60 * 360
-            root._hourAngle   = hr / 12 * 360
+            // The minute and hour hands creep so slowly that once a second is
+            // plenty (and it avoids repainting their canvas on every tick).
+            const whole = Math.floor(now / 1000)
+            if (whole !== root._lastWholeSecond) {
+                root._lastWholeSecond = whole
+                const min = d.getMinutes() + sec / 60
+                const hr  = (d.getHours() % 12) + min / 60
+                root._minuteAngle = min / 60 * 360
+                root._hourAngle   = hr / 12 * 360
+            }
         }
         Component.onCompleted: triggered()
     }

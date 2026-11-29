@@ -53,6 +53,15 @@ Item {
     // animated / video wallpapers that need continuous updates.
     property bool realtimeRefraction: false
 
+    // Render the finished glass into its own texture. Qt then re-runs the
+    // refraction shader only when one of its inputs actually changes (hover
+    // highlight, move, resize, style setting, wallpaper capture) and otherwise
+    // just draws that texture. A still widget therefore costs one textured quad
+    // per frame instead of the full shader, which matters because plasmashell
+    // redraws the whole desktop whenever any widget (a clock hand, say) changes.
+    // Set to false to always run the shader live (the previous behaviour).
+    property bool freezeWhenIdle: true
+
     property real fallbackOpacity: 0.55
 
     // Solid mode: skip wallpaper capture and refraction; render an opaque
@@ -258,6 +267,21 @@ Item {
     // _blurActive has no bindable handler name (the leading underscore makes
     // one ambiguous), so burst on its three inputs instead.
     onActiveChanged: markDirty()
+    // A widget that was hidden and shown again may have lost its textures.
+    onVisibleChanged: {
+        if (visible) {
+            markDirty()
+            refreshWallpaperCapture()
+        }
+    }
+
+    // The wallpaper item itself being resized (resolution or screen layout
+    // change) makes the static capture stale.
+    Connections {
+        target: glass.wallpaperItem
+        function onWidthChanged()  { glass.refreshWallpaperCapture() }
+        function onHeightChanged() { glass.refreshWallpaperCapture() }
+    }
 
     // --- Mouse tracking for specular highlight ---
     // _mouseU/_mouseV are in widget-local UV (0..1). (-1,-1) means no hover.
@@ -675,6 +699,11 @@ Item {
         anchors.fill: parent
         visible: glass.solidMode || glass.active
         fragmentShader: Qt.resolvedUrl("shaders/liquidglass.frag.qsb")
+
+        // See freezeWhenIdle. Not used with realtime refraction, where the
+        // backdrop changes every frame and the extra pass would only add cost.
+        layer.enabled: glass.freezeWhenIdle && !glass.realtimeRefraction
+        layer.smooth: true
 
         property variant backdrop: glass._blurActive
             ? (glass.blurAlgorithm === 1 ? gaussianVTex : up1Tex)

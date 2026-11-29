@@ -33,8 +33,22 @@ seek)
     busctl --user set-property "$SVC" "/modules/kdeconnect/devices/$2/mprisremote" "$IFACE" position i "$3" >/dev/null 2>&1
     ;;
 *)
-    command -v kdeconnect-cli >/dev/null 2>&1 || exit 0
-    for id in $(kdeconnect-cli -a --id-only 2>/dev/null); do
+    # List the reachable, paired devices straight from the KDE Connect daemon:
+    # starting kdeconnect-cli (a whole Qt application) every poll was by far the
+    # most expensive step. kdeconnect-cli stays as a fallback.
+    ids=$(busctl --user call "$SVC" /modules/kdeconnect org.kde.kdeconnect.daemon devices bb true true 2>/dev/null) || ids=""
+    case "$ids" in
+    "as "*)
+        # busctl prints: as <count> "<id>" "<id>" ...
+        ids=$(printf '%s\n' "$ids" | sed -n 's/^as [0-9][0-9]* *//p' | tr -d '"')
+        ;;
+    *)
+        # No answer, or a format we do not recognise: use the CLI.
+        command -v kdeconnect-cli >/dev/null 2>&1 || exit 0
+        ids=$(kdeconnect-cli -a --id-only 2>/dev/null)
+        ;;
+    esac
+    for id in $ids; do
         valid_id "$id" || continue
         base="/modules/kdeconnect/devices/$id"
         props=$(busctl --user --json=short call "$SVC" "$base/mprisremote" \

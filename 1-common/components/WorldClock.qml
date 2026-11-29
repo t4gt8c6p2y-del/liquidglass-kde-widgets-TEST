@@ -182,8 +182,10 @@ Item {
 
     // Smooth second-hand sweep (analog 1x1 only). Universal seconds off the
     // local wall clock; gated on needsSeconds so other views pay nothing.
+    // 10 Hz is as smooth as 60 Hz for a hand that moves ~10 px/s, and each
+    // redraw re-renders the whole desktop. Use 16 for a 60 Hz sweep.
     Timer {
-        interval: 16
+        interval: 100
         repeat: true
         running: root.active && root.needsSeconds
         onTriggered: root.sweepAngle = ((Date.now() % 60000) / 60000) * 360

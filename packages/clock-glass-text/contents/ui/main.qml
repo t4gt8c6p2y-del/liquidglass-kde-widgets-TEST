@@ -101,7 +101,7 @@ PlasmoidItem {
         }
 
         // 2. The liquid glass, shaped by the mask's alpha. The SDF chain is
-        //    fully live, so the digits' glass shape updates automatically.
+        //    parked between changes and re-run by invalidateMask() when the text changes.
         TextGlass {
             id: glass
             anchors.fill: parent
@@ -121,6 +121,17 @@ PlasmoidItem {
             fallbackOpacity: colors.glassFallbackOpacity
             solidMode: colors.isSolid
             solidColor: colors.solidBackground
+        }
+
+        // The glyph silhouette only needs recomputing when the text or font
+        // changes (the chain is parked the rest of the time).
+        Connections {
+            target: root
+            function onHour12Changed()        { glass.invalidateMask() }
+            function onMinuteChanged()        { glass.invalidateMask() }
+            function onDayNameChanged()       { glass.invalidateMask() }
+            function onGlyphFontNameChanged() { glass.invalidateMask() }
+            function onDayFontNameChanged()   { glass.invalidateMask() }
         }
 
         // 3. Optional tinted text on top, aligned to the glass glyphs.

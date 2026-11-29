@@ -47,6 +47,10 @@ Item {
 
     property bool realtimeRefraction: false
 
+    // Render the finished glass into its own texture so the shader only re-runs
+    // when one of its inputs changes (see LiquidGlass.freezeWhenIdle).
+    property bool freezeWhenIdle: true
+
     property real fallbackOpacity: 0.55
 
     property bool solidMode: false
@@ -146,7 +150,10 @@ Item {
         running: movementBurst.active && !glass.realtimeRefraction && glass.visible
         onTriggered: glass.updateGeometry()
     }
-    Component.onCompleted: updateGeometry()
+    Component.onCompleted: {
+        updateGeometry()
+        invalidateMask()
+    }
 
     readonly property real _widgetW: Math.max(1, glass.width)
     readonly property real _widgetH: Math.max(1, glass.height)
@@ -154,15 +161,39 @@ Item {
     readonly property vector2d _sizePx: Qt.vector2d(_widgetW, _widgetH)
 
     // =====================================================================
-    //  Glyph mask capture + Gaussian distance ramp  (always live)
+    //  Glyph mask capture + Gaussian distance ramp
     // =====================================================================
+    //
+    // This four-link chain used to be permanently live. Live links that feed
+    // each other re-render every frame without ever settling, so plasmashell
+    // redrew the whole desktop at full frame rate for as long as the widget
+    // existed. The glyphs only change when the text, font or size changes, so
+    // the chain now runs in a short burst after invalidateMask() and is parked
+    // the rest of the time. The owner calls invalidateMask() when the text or
+    // font changes; size and thickness changes are handled here.
+
+    property bool _maskBurst: false
+    readonly property bool _maskLive: glass._maskBurst
+    function invalidateMask() {
+        _maskBurst = true
+        maskSettleTimer.restart()
+    }
+    Timer {
+        id: maskSettleTimer
+        interval: 600
+        onTriggered: glass._maskBurst = false
+    }
+    onMaskSourceChanged: invalidateMask()
+    onWidthChanged: invalidateMask()
+    onHeightChanged: invalidateMask()
+    onRefractThicknessChanged: invalidateMask()
 
     ShaderEffectSource {
         id: maskSrc
         anchors.fill: parent
         opacity: 0
         sourceItem: glass.maskSource
-        live: true
+        live: glass._maskLive
         hideSource: false
         recursive: false
         smooth: true
@@ -181,7 +212,7 @@ Item {
     }
     ShaderEffectSource {
         id: maskBlurHTex; anchors.fill: parent; opacity: 0
-        sourceItem: maskBlurH; live: true; hideSource: true; smooth: true
+        sourceItem: maskBlurH; live: glass._maskLive; hideSource: true; smooth: true
         textureSize: Qt.size(Math.round(glass._widgetW), Math.round(glass._widgetH))
     }
     ShaderEffect {
@@ -194,7 +225,7 @@ Item {
     }
     ShaderEffectSource {
         id: maskBlurTex; anchors.fill: parent; opacity: 0
-        sourceItem: maskBlurV; live: true; hideSource: true; smooth: true
+        sourceItem: maskBlurV; live: glass._maskLive; hideSource: true; smooth: true
         textureSize: Qt.size(Math.round(glass._widgetW), Math.round(glass._widgetH))
     }
 
@@ -219,7 +250,7 @@ Item {
         id: sdfTexSrc
         anchors.fill: parent; opacity: 0
         sourceItem: sdfPass
-        live: true; hideSource: true; smooth: true
+        live: glass._maskLive; hideSource: true; smooth: true
         textureSize: Qt.size(Math.round(glass._widgetW), Math.round(glass._widgetH))
     }
 
@@ -516,6 +547,10 @@ Item {
         anchors.fill: parent
         visible: true
         fragmentShader: Qt.resolvedUrl("shaders/liquidglasstext.frag.qsb")
+
+        // See freezeWhenIdle.
+        layer.enabled: glass.freezeWhenIdle && !glass.realtimeRefraction
+        layer.smooth: true
 
         property variant backdrop: glass._blurActive ? (glass.blurAlgorithm === 1 ? gaussianVTex : up1Tex) : wallpaperTex
         property variant sdfTex: sdfTexSrc

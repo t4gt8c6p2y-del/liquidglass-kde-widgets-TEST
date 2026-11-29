@@ -195,8 +195,12 @@ PlasmoidItem {
 
     // Light poll while KDE Connect is wanted. It also runs (more slowly) while
     // the widget is auto-hidden, otherwise it could never reappear.
+    // Every poll starts a few processes, so it is fast only while the phone is
+    // actually playing (the position needs it) and relaxed otherwise.
     Timer {
-        interval: root.visible ? 1500 : 4000
+        interval: kcPlayer.playbackStatus === Mpris.PlaybackStatus.Playing
+                  ? (root.visible ? 1500 : 4000)
+                  : (root.visible ? 3000 : 6000)
         repeat: true
         running: root._kcPreferred
         triggeredOnStart: true

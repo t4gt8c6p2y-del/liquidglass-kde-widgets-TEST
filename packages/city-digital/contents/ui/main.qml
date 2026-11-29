@@ -95,11 +95,13 @@ PlasmoidItem {
             tickColor: colors.foreground
         }
 
-        // Smoothly advance the second hand at ~60fps while visible.
+        // Advance the second hand while visible, 10 times a second: it only
+        // travels ~10 px/s so that looks as smooth as 60 fps for a sixth of
+        // the redraws (each one re-renders the whole desktop). 16 = 60 Hz.
         // Don't gate on application state — Plasma desktop widgets must
         // keep ticking even when no Qt window has keyboard focus.
         Timer {
-            interval: 16
+            interval: 100
             repeat: true
             running: full.visible
             onTriggered: {

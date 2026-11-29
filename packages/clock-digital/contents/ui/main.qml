@@ -104,12 +104,14 @@ PlasmoidItem {
         }
 
         // Advance the second hand while visible; smooth mode is an explicit opt-in.
+        // Smooth mode redraws 10 times a second (as smooth as 60 for a hand that
+        // moves ~10 px/s, for a sixth of the redraws); use 16 for 60 Hz.
         // Don't gate on application state — Plasma desktop widgets must
         // keep ticking even when no Qt window has keyboard focus.
         Timer {
             id: secondTimer
             interval: plasmoid.configuration.smoothSeconds
-                ? 16 : Math.max(1, 1000 - (Date.now() % 1000))
+                ? 100 : Math.max(1, 1000 - (Date.now() % 1000))
             repeat: true
             running: full.visible
             onTriggered: {
@@ -127,7 +129,7 @@ PlasmoidItem {
             function onSmoothSecondsChanged() {
                 secondTimer.stop()
                 secondTimer.interval = plasmoid.configuration.smoothSeconds
-                    ? 16 : Math.max(1, 1000 - (Date.now() % 1000))
+                    ? 100 : Math.max(1, 1000 - (Date.now() % 1000))
                 secondTimer.start()
             }
         }
