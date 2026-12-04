@@ -51,5 +51,11 @@
         <entry name="smoothSeconds" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="widgetGeometry" type="String">
+            <default></default>
+        </entry>
+        <entry name="widgetGeometryRequest" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>

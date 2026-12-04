@@ -52,5 +52,11 @@
         <entry name="clocks" type="String">
             <default>America/Los_Angeles|,Europe/London|,Asia/Tokyo|,Australia/Sydney|</default>
         </entry>
+        <entry name="widgetGeometry" type="String">
+            <default></default>
+        </entry>
+        <entry name="widgetGeometryRequest" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>

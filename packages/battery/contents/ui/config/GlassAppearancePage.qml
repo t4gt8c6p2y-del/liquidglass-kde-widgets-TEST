@@ -27,6 +27,8 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCMUtils
+import org.kde.plasma.plasmoid
+import "../components/styleCodec.js" as StyleCodec
 
 KCMUtils.SimpleKCM {
     id: root
@@ -77,7 +79,9 @@ KCMUtils.SimpleKCM {
             styleExtras[i].parent = styleForm
     }
 
-    // ── Copy / paste style ────────────────────────────────────────────────
+    // ── Copy / paste settings ─────────────────────────────────────────────
+    // The short style keys let any widget take the style. `cfg` (every tab)
+    // and `geo` (size and position) are for the same kind of widget.
     function _serialize() {
         const o = {
             s: styleCombo.currentIndex,
@@ -95,12 +99,28 @@ KCMUtils.SimpleKCM {
             rr: realtimeCheck.checked
         }
         serializeExtras(o)
+
+        const config = Plasmoid.configuration
+        o.id = Plasmoid.pluginName
+        o.cfg = {}
+        for (const k of StyleCodec.settingKeys(config)) {
+            // Prefer what this page shows, even if not applied yet.
+            const shown = root["cfg_" + k]
+            o.cfg[k] = shown !== undefined ? shown : config[k]
+        }
+        if (StyleCodec.geometry(config.widgetGeometry))
+            o.geo = config.widgetGeometry
         return JSON.stringify(o)
     }
 
     function _deserialize(text) {
         try {
             const o = JSON.parse(text)
+            if (!o || o.s === undefined) throw new Error("not copied settings")
+            if (StyleCodec.isSameWidget(o, Plasmoid.pluginName)) {
+                _applyEverything(o)
+                return
+            }
             if (o.s  !== undefined) styleCombo.currentIndex = o.s
             if (o.a  !== undefined) appearanceCombo.currentIndex = o.a
             if (o.cr !== undefined) radiusField.value = o.cr
@@ -118,8 +138,26 @@ KCMUtils.SimpleKCM {
             deserializeExtras(o)
             _showStatus(i18n("Style applied. Press Apply to keep it."))
         } catch (e) {
-            _showStatus(i18n("The clipboard doesn't contain a copied style."))
+            _showStatus(i18n("The clipboard doesn't contain copied settings."))
         }
+    }
+
+    // Same kind of widget: saved at once, because the other tabs and the
+    // position can't wait for this page's Apply button.
+    function _applyEverything(o) {
+        const config = Plasmoid.configuration
+        StyleCodec.applyAll(config, o.cfg)
+        for (const k of StyleCodec.settingKeys(config)) {
+            if (root["cfg_" + k] !== undefined)
+                root["cfg_" + k] = config[k]
+        }
+        deserializeExtras(o) // refreshes controls such as color buttons
+        const placed = StyleCodec.geometry(o.geo) && config.widgetGeometryRequest !== undefined
+        if (placed)
+            config.widgetGeometryRequest = o.geo
+        config.writeConfig()
+        _showStatus(placed ? i18n("All settings, size and position applied.")
+                           : i18n("All settings applied."))
     }
 
     function _showStatus(text) {
@@ -219,23 +257,23 @@ KCMUtils.SimpleKCM {
             }
 
             RowLayout {
-                Kirigami.FormData.label: i18n("Style preset:")
+                Kirigami.FormData.label: i18n("Settings:")
                 spacing: Kirigami.Units.smallSpacing
 
                 QQC2.Button {
                     icon.name: "edit-copy"
-                    text: i18n("Copy style")
+                    text: i18n("Copy settings")
                     onClicked: {
                         clipboardBridge.text = root._serialize()
                         clipboardBridge.selectAll()
                         clipboardBridge.copy()
-                        root._showStatus(i18n("Copied. Paste it into another Liquid Glass widget."))
+                        root._showStatus(i18n("Copied: all settings, size and position."))
                     }
                 }
 
                 QQC2.Button {
                     icon.name: "edit-paste"
-                    text: i18n("Paste style")
+                    text: i18n("Paste settings")
                     onClicked: {
                         clipboardBridge.text = ""
                         clipboardBridge.paste()

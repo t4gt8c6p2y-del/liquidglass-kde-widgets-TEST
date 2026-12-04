@@ -87,5 +87,11 @@
         <entry name="autoHideTimeout" type="Int">
             <default>30</default>
         </entry>
+        <entry name="widgetGeometry" type="String">
+            <default></default>
+        </entry>
+        <entry name="widgetGeometryRequest" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>

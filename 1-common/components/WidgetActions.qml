@@ -22,6 +22,125 @@ Item {
         visible: false
     }
 
+    // ── Size and position on the desktop ──────────────────────────────────
+    // The settings window can't reach the widget's frame, so the two sides
+    // talk through config keys: the widget keeps `widgetGeometry` up to date
+    // and moves itself when `widgetGeometryRequest` is set.
+    readonly property bool tracksGeometry: plasmoid.configuration.widgetGeometry !== undefined
+    property Item container: null
+    property int _searches: 0
+
+    // The desktop wraps each widget in a movable container. There is none in
+    // a panel or in plasmoidviewer.
+    function _findContainer() {
+        let item = actions.parent
+        while (item) {
+            if (item.editModeCondition !== undefined && item.key !== undefined
+                    && item.layout && typeof item.layout.positionItem === "function")
+                return item
+            item = item.parent
+        }
+        return null
+    }
+
+    function _publishGeometry() {
+        if (!tracksGeometry || placeTimer.running) return
+        const c = _findContainer()
+        container = c
+        if (!c || c.width <= 0 || c.height <= 0) return
+        const g = [c.x, c.y, c.width, c.height].map(v => Math.round(v)).join(",")
+        if (plasmoid.configuration.widgetGeometry !== g)
+            plasmoid.configuration.widgetGeometry = g
+    }
+
+    function applyGeometry(text) {
+        const g = StyleCodec.geometry(text)
+        const c = _findContainer()
+        if (!g || !c) return
+        const layout = c.layout
+        // Keep the widget on screen if the copy came from a bigger one.
+        const w = Math.min(g[2], layout.width)
+        const h = Math.min(g[3], layout.height)
+        layout.releaseSpace(c)
+        c.width = w
+        c.height = h
+        c.x = Math.max(0, Math.min(g[0], layout.width - w))
+        c.y = Math.max(0, Math.min(g[1], layout.height - h))
+        placeTimer.target = c
+        placeTimer.restart()
+    }
+
+    // x and y are animated by the desktop, so wait for them to arrive before
+    // letting Plasma reserve the space and save the layout.
+    Timer {
+        id: placeTimer
+        property Item target: null
+        interval: 700
+        onTriggered: {
+            if (!target || !target.layout) return
+            target.layout.positionItem(target)
+            target.layout.save()
+            publishTimer.restart()
+        }
+    }
+
+    Timer {
+        id: publishTimer
+        interval: 800
+        onTriggered: actions._publishGeometry()
+    }
+
+    // The container only exists a moment after the widget is created.
+    Timer {
+        id: searchTimer
+        interval: 1500
+        repeat: true
+        running: actions.tracksGeometry && !actions.container && actions._searches < 20
+        onTriggered: {
+            actions._searches++
+            actions._publishGeometry()
+        }
+    }
+
+    Connections {
+        target: actions.container
+        function onXChanged() { publishTimer.restart() }
+        function onYChanged() { publishTimer.restart() }
+        function onWidthChanged() { publishTimer.restart() }
+        function onHeightChanged() { publishTimer.restart() }
+    }
+
+    Connections {
+        target: actions.parent
+        function onParentChanged() {
+            actions.container = null
+            actions._searches = 0
+        }
+    }
+
+    readonly property string geometryRequest: plasmoid.configuration.widgetGeometryRequest || ""
+    onGeometryRequestChanged: if (geometryRequest !== "") Qt.callLater(_takeGeometryRequest)
+
+    function _takeGeometryRequest() {
+        const request = geometryRequest
+        if (request === "") return
+        plasmoid.configuration.widgetGeometryRequest = ""
+        plasmoid.configuration.writeConfig()
+        applyGeometry(request)
+    }
+
+    function _pasteSettings(text) {
+        const o = StyleCodec.parse(text)
+        if (!o) return
+        if (StyleCodec.isSameWidget(o, plasmoid.pluginName)) {
+            StyleCodec.applyAll(plasmoid.configuration, o.cfg)
+            applyGeometry(o.geo)
+        } else {
+            StyleCodec.applyStyle(plasmoid.configuration, o)
+        }
+        plasmoid.configuration.writeConfig()
+    }
+
     readonly property PlasmaCore.Action separatorTop: PlasmaCore.Action { isSeparator: true }
     readonly property PlasmaCore.Action separatorBottom: PlasmaCore.Action { isSeparator: true }
 
@@ -35,13 +154,13 @@ Item {
     }
 
     readonly property PlasmaCore.Action pasteStyle: PlasmaCore.Action {
-        text: i18n("Apply Copied Style")
+        text: i18n("Paste Copied Settings")
         icon.name: "edit-paste"
         visible: actions.hasStyle
         onTriggered: {
             clipboardBridge.text = ""
             clipboardBridge.paste()
-            StyleCodec.apply(plasmoid.configuration, clipboardBridge.text)
+            actions._pasteSettings(clipboardBridge.text)
         }
     }
 

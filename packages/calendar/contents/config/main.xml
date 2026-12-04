@@ -54,5 +54,11 @@
         <entry name="enabledCalendarPlugins" type="StringList">
             <default>pimevents,holidaysevents</default>
         </entry>
+        <entry name="widgetGeometry" type="String">
+            <default></default>
+        </entry>
+        <entry name="widgetGeometryRequest" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>

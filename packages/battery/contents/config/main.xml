@@ -57,5 +57,11 @@
         <entry name="saverColor" type="String">
             <default>#FFCC00</default>
         </entry>
+        <entry name="widgetGeometry" type="String">
+            <default></default>
+        </entry>
+        <entry name="widgetGeometryRequest" type="String">
+            <default></default>
+        </entry>
     </group>
 </kcfg>
