@@ -113,9 +113,9 @@ float sceneSDF(vec2 p) {
     return sceneSDFAndNormal(p).x;
 }
 
-vec3 sampleBackdrop(vec2 localUV) {
+vec3 sampleBackdrop(vec2 localUV, float lod) {
     vec2 wpUV = clamp(uvOffset + localUV * uvScale, vec2(0.0), vec2(1.0));
-    return texture(backdrop, wpUV).rgb;
+    return textureLod(backdrop, wpUV, lod).rgb;
 }
 
 // Free-following border specular. A primary highlight tracks the
@@ -168,26 +168,15 @@ void main() {
     float d = dn.x;
     vec2 ndir = dn.yz;
 
-    // Outside the shape (past the feather band): fully transparent.
-    if (d > 1.5) {
-        fragColor = vec4(0.0);
-        return;
-    }
-
-    vec3 col;
     float depthPx = -d;
+    bool refracting = refractThickness > 0.0 && depthPx < refractThickness;
 
-    bool canRefract = refractThickness > 0.0;
-
-    vec3 tintColor = mix(tint.rgb, tintBottom.rgb, tintBottom.a > 0.0 ? uv.y : 0.0);
-    float tintAlpha = tint.a;
-
-    if (!canRefract || depthPx >= refractThickness) {
-        // Interior: flat glass (pass-through + tint), no refraction.
-        col = sampleBackdrop(uv);
-        col = mix(col, tintColor, tintAlpha);
-    } else {
-        // --- Edge band: Snell on a dome ---
+    // --- Edge band: Snell on a dome ---
+    // Offsets stay at zero outside the band (they also reach zero at its inner
+    // limit, so they are continuous).
+    vec2 displaceUV = vec2(0.0);
+    vec2 chromaUV = vec2(0.0);
+    if (refracting) {
         // Clamp t so fragments in the outer feather band (d > 0) produce
         // valid colors; the silhouette mask alpha-blends them out.
         float t = clamp(depthPx / refractThickness, 0.0, 1.0);
@@ -198,19 +187,47 @@ void main() {
         float edgeMag = tan(thetaI - thetaT);
 
         vec2 displacePx = -ndir * edgeMag * refractScale;
-        vec2 displaceUV = displacePx / size;
+        displaceUV = displacePx / size;
 
         float edgeWeight = 1.0 - t;
         float chromaPx = chromaStrength * refractThickness * 0.35 * edgeWeight;
-        vec2 chromaUV = -ndir * chromaPx / size;
-
-        col.r = sampleBackdrop(uv + displaceUV + chromaUV).r;
-        col.g = sampleBackdrop(uv + displaceUV).g;
-        col.b = sampleBackdrop(uv + displaceUV - chromaUV).b;
-
-        col = mix(col, tintColor, tintAlpha);
-
+        chromaUV = -ndir * chromaPx / size;
     }
+
+    // Gradients are taken here, outside any branch. The GPU computes them over
+    // 2x2 pixel blocks: a texture() call inside a branch gets garbage where a
+    // block straddles the two branches, picks the smallest mipmap (the average
+    // wallpaper color) and draws dark dashes along the corners.
+    vec2 baseUV = uv + displaceUV;
+    vec2 gx = dFdx(baseUV);
+    vec2 gy = dFdy(baseUV);
+
+    // Outside the shape (past the feather band): fully transparent.
+    if (d > 1.5) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
+    vec3 col;
+
+    vec3 tintColor = mix(tint.rgb, tintBottom.rgb, tintBottom.a > 0.0 ? uv.y : 0.0);
+    float tintAlpha = tint.a;
+
+    if (!refracting) {
+        // Interior: flat glass (pass-through + tint), no refraction. The
+        // mapping is 1:1, so mipmap level 0.
+        col = sampleBackdrop(uv, 0.0);
+    } else {
+        // Mipmap level, computed once for the three color channels.
+        vec2 texels = vec2(textureSize(backdrop, 0)) * uvScale;
+        vec2 tx = gx * texels;
+        vec2 ty = gy * texels;
+        float lod = 0.5 * log2(max(max(dot(tx, tx), dot(ty, ty)), 1.0));
+        col.r = sampleBackdrop(baseUV + chromaUV, lod).r;
+        col.g = sampleBackdrop(baseUV, lod).g;
+        col.b = sampleBackdrop(baseUV - chromaUV, lod).b;
+    }
+    col = mix(col, tintColor, tintAlpha);
 
     // Overlay darken: bottom gradient blending toward a target color (lyrics mode)
     if (overlayDarken.a > 0.0) {

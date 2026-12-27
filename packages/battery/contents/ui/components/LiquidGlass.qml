@@ -204,7 +204,7 @@ Item {
 
             // Ensure the transition begins from a fresh capture, then let
             // live capture follow Plasma's animated wallpaper item.
-            glass.wallpaperTex.scheduleUpdate()
+            wallpaperTex.scheduleUpdate()
             glass.markDirty()
 
             // Some wallpaper implementations may replace the current item
@@ -346,15 +346,13 @@ Item {
         hideSource: false
         recursive: false
         smooth: true
-        // Mipmap the full-res capture so the crop pass (which minifies a
-        // large wallpaper — e.g. a 4K video frame — into the small
-        // widget-sized texture) samples from a pre-filtered mip level
-        // instead of undersampling with a single bilinear tap. Without
-        // this, high-res / detailed wallpapers alias and shimmer, reading
-        // as a "cheap", low-quality blur, especially at low blur radius
-        // where the shallow Kawase pyramid can't mask the aliasing.
-        mipmap: true
+        sourceRect: glass._captureRect
+        // Mipmaps are only read by the refraction when blur is off (it
+        // minifies the wallpaper near the edges). The blur crop reads 1:1.
+        mipmap: glass._mipCapture
         textureMirroring: ShaderEffectSource.MirrorVertically
+        onSourceRectChanged: scheduleUpdate()
+        onMipmapChanged: scheduleUpdate()
 
         onSourceItemChanged: scheduleUpdate()
         Connections {
@@ -405,13 +403,40 @@ Item {
         return Math.min(iters, _maxBlurIters);
     }
 
+    // --- Capture region ------------------------------------------------
+    // Only the part of the wallpaper this glass can read is captured, instead
+    // of a full-screen copy per widget.
+    //  - Blur on: the crop pass reads the widget's own rectangle, 1:1.
+    //  - Blur off: the refraction reads the capture through its mipmaps, so
+    //    keep a margin and align on 64 px, which gives the same mipmap texels
+    //    as a full-screen capture.
+    // The 8 px step keeps the texel grid unchanged under fractional scaling.
+    readonly property bool _mipCapture: !_blurActive
+    readonly property rect _captureRect: {
+        if (!active) return Qt.rect(0, 0, 0, 0)
+        const ww = wallpaperItem.width, wh = wallpaperItem.height
+        let pad = 1, step = 8
+        if (_mipCapture) {
+            // Farthest distance the refraction can reach from an edge pixel.
+            const reach = Math.abs(refractScale) * Math.sqrt(Math.max(0, refractIOR * refractIOR - 1))
+                        + chromaStrength * refractThickness * 0.35
+            pad = 64 + Math.max(0, Math.ceil(reach - Math.min(width, height)))
+            step = 64
+        }
+        const x0 = Math.max(0, Math.min(Math.floor((_offX - pad) / step) * step, ww - step))
+        const y0 = Math.max(0, Math.min(Math.floor((_offY - pad) / step) * step, wh - step))
+        const x1 = Math.min(ww, Math.max(Math.ceil((_offX + width + pad) / step) * step, x0 + step))
+        const y1 = Math.min(wh, Math.max(Math.ceil((_offY + height + pad) / step) * step, y0 + step))
+        return Qt.rect(x0, y0, x1 - x0, y1 - y0)
+    }
+
     readonly property vector2d _uvOff: glass.active
-        ? Qt.vector2d(glass._offX / glass.wallpaperItem.width,
-                      glass._offY / glass.wallpaperItem.height)
+        ? Qt.vector2d((glass._offX - glass._captureRect.x) / glass._captureRect.width,
+                      (glass._offY - glass._captureRect.y) / glass._captureRect.height)
         : Qt.vector2d(0, 0)
     readonly property vector2d _uvSc: glass.active
-        ? Qt.vector2d(glass.width  / glass.wallpaperItem.width,
-                      glass.height / glass.wallpaperItem.height)
+        ? Qt.vector2d(glass.width  / glass._captureRect.width,
+                      glass.height / glass._captureRect.height)
         : Qt.vector2d(1, 1)
 
     readonly property real _widgetW: Math.max(1, glass.width)
